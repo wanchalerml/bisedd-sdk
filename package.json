@@ -1,0 +1,11 @@
+{
+  "name": "@bisedd/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bisedd Pay API client: PromptPay QR checkout for Thai shops, games and apps",
+  "license": "MIT",
+  "author": "HASHBX GLOBAL COMPANY LIMITED",
+  "homepage": "https://bisedd.com/en/docs/quickstart",
+  "type": "module",
+  "engines": { "node": ">=18" }
+}

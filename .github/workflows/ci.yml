@@ -1,0 +1,30 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    name: Examples against a local stub + license/secret checks
+    # #ci-oracle-first: Oracle self-hosted (ARM64) when the repository variable CI_RUNNER is 'oracle', GitHub otherwise.
+    # Turn CI_RUNNER off again before this repository goes public (public repos never run on the Oracle machine).
+    runs-on: ${{ vars.CI_RUNNER == 'oracle' && fromJSON('["self-hosted","linux","ARM64","kool-oracle"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    container:
+      image: node:22-bookworm
+      options: --cpus 1 --memory 1g --memory-swap 1g --pids-limit 512
+    steps:
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: tests/run-examples.sh
+      - if: always()
+        run: rm -rf examples/__pycache__
