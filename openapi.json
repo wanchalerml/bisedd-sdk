@@ -1,0 +1,1666 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Bisedd Pay API",
+    "version": "2026-10-31",
+    "summary": "PromptPay QR checkout for Thai shops, games and apps: the money goes straight to the shop's PromptPay account.",
+    "description": "Create a Stripe-Checkout-style PromptPay payment page with one call. The customer transfers to the shop's own PromptPay account (Bisedd never receives, holds or forwards the money). Bisedd confirms the transfer from the bank's e-mail (SCB accounts) or from the customer's slip, issues the Thai receipt / tax invoice, and notifies the shop's server by a signed webhook. Amounts are integers in satang; currency is `thb` only. Full guide (Thai): https://api.bisedd.com/docs.md · ระบบ API รองรับทั้งการยืนยันเงินเข้าอัตโนมัติผ่านอีเมล และผ่านสลิปโอนเงิน",
+    "termsOfService": "https://bisedd.com/terms#pay-api",
+    "contact": {
+      "name": "Bisedd support",
+      "email": "support@bisedd.com",
+      "url": "https://bisedd.com/docs/promptpay-api"
+    }
+  },
+  "externalDocs": {
+    "description": "Bisedd Pay API guide (Markdown, Thai)",
+    "url": "https://api.bisedd.com/docs.md"
+  },
+  "servers": [
+    {
+      "url": "https://api.bisedd.com",
+      "description": "Live and test (the key decides: sk_live_ or sk_test_)"
+    }
+  ],
+  "security": [
+    {
+      "secretKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Checkout sessions",
+      "description": "A payment page for one order."
+    },
+    {
+      "name": "Payments",
+      "description": "Money received, with its receipt."
+    },
+    {
+      "name": "Refunds",
+      "description": "The shop transfers the money back itself; Bisedd records it and issues the credit note."
+    },
+    {
+      "name": "Slips",
+      "description": "Check a transfer slip against the bank's records."
+    },
+    {
+      "name": "Test mode",
+      "description": "Pay a test session without a transfer (sk_test_ keys only)."
+    },
+    {
+      "name": "Status",
+      "description": "Health and account."
+    }
+  ],
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "operationId": "getHealth",
+        "summary": "API health (no key needed, at most once a minute)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "db_ms": {
+                      "type": "integer"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account": {
+      "get": {
+        "tags": [
+          "Status"
+        ],
+        "operationId": "getAccount",
+        "summary": "The shop's settings that change how sessions behave",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "const": "account"
+                    },
+                    "livemode": {
+                      "type": "boolean"
+                    },
+                    "confirm_source": {
+                      "enum": [
+                        "email",
+                        "slip_only"
+                      ]
+                    },
+                    "receiver_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/checkout/sessions": {
+      "post": {
+        "tags": [
+          "Checkout sessions"
+        ],
+        "operationId": "createCheckoutSession",
+        "summary": "Create a payment page",
+        "description": "Call when the customer presses pay, then redirect the customer to `url`. Total between 102 and 100000000 satang.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Recommended (your order number). The same key within 24 hours returns the first result; a different body = 409."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutSessionCreate"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutSessionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Checkout sessions"
+        ],
+        "operationId": "listCheckoutSessions",
+        "summary": "List sessions, newest first",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cs_"
+            },
+            "description": "Last id of the previous page (newest first)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "properties": {
+                    "object": {
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CheckoutSession"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/checkout/sessions/{id}": {
+      "get": {
+        "tags": [
+          "Checkout sessions"
+        ],
+        "operationId": "getCheckoutSession",
+        "summary": "Read a session (check this from your server before you deliver)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^cs_[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/checkout/sessions/{id}/expire": {
+      "post": {
+        "tags": [
+          "Checkout sessions"
+        ],
+        "operationId": "expireCheckoutSession",
+        "summary": "Close an unpaid session (a paid one = 400 pay_api_session_paid)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^cs_[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/checkout/sessions/{id}/slip": {
+      "post": {
+        "tags": [
+          "Checkout sessions",
+          "Slips"
+        ],
+        "operationId": "submitSessionSlip",
+        "summary": "Send the customer's slip for this session from the shop's own app",
+        "description": "Use after the customer pressed pay now on the payment page (otherwise 409 no_qr).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^cs_[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "description": "The QR text on the slip"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SlipUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "const": "slip_result"
+                    },
+                    "session": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/payments": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "listPayments",
+        "summary": "List PromptPay payments received, newest first",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^py_"
+            },
+            "description": "Last id of the previous page (newest first)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "properties": {
+                    "object": {
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Payment"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/payments/{id}": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "getPayment",
+        "summary": "One payment with its receipt (document.pdf_url works for 1 hour)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^py_[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/refunds": {
+      "post": {
+        "tags": [
+          "Refunds"
+        ],
+        "operationId": "createRefund",
+        "summary": "Record a refund the shop already transferred back; Bisedd issues the credit note",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "description": "Recommended (your order number). The same key within 24 hours returns the first result; a different body = 409."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "payment"
+                ],
+                "properties": {
+                  "payment": {
+                    "type": "string",
+                    "pattern": "^py_[0-9a-f]{32}$",
+                    "description": "The payment to refund (same mode as the key)"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "description": "At most what is not refunded yet; leave out = the rest (satang: 590.00 THB = 59000)"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Shown on the credit note"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/refunds/{id}": {
+      "get": {
+        "tags": [
+          "Refunds"
+        ],
+        "operationId": "getRefund",
+        "summary": "A refund and its credit note (null until issued)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^rf_[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refund"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/slips/verify": {
+      "post": {
+        "tags": [
+          "Slips"
+        ],
+        "operationId": "verifySlip",
+        "summary": "Check a slip a customer sent some other way (e.g. in the shop's chat)",
+        "description": "1 Unit per slip the slip-check provider answers for, whatever the verdict. Not charged when the QR cannot be read, the checker is down, or the shop sends a slip it already checked. Test keys use a simulator and are not charged. Out of Units = 402 no_tokens.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "description": "The QR text on the slip (recommended)"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "description": "Expected amount (optional) (satang: 590.00 THB = 59000)"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SlipUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Slip"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/slips": {
+      "get": {
+        "tags": [
+          "Slips"
+        ],
+        "operationId": "listSlips",
+        "summary": "Slips checked, newest first",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10
+            }
+          },
+          {
+            "name": "starting_after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^sv_"
+            },
+            "description": "Last id of the previous page (newest first)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "properties": {
+                    "object": {
+                      "const": "list"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Slip"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/slips/{id}": {
+      "get": {
+        "tags": [
+          "Slips"
+        ],
+        "operationId": "getSlip",
+        "summary": "One checked slip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sv_[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Slip"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/test/payments": {
+      "post": {
+        "tags": [
+          "Test mode"
+        ],
+        "operationId": "createTestPayment",
+        "summary": "Pay a test session (sk_test_ keys only): you get the test receipt and the same webhooks as live",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "checkout_session"
+                ],
+                "properties": {
+                  "checkout_session": {
+                    "type": "string",
+                    "pattern": "^cs_[0-9a-f]{32}$",
+                    "description": "The test session"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "description": "Leave out = amount_due (satang: 590.00 THB = 59000)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, now paid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "event": {
+      "post": {
+        "summary": "Events sent to the shop's endpoint",
+        "description": "POST JSON with headers Bisedd-Signature, Bisedd-Event-Id, Bisedd-Event-Type. Bisedd-Signature: t=<unix>,v1=<hex> where v1 = HMAC-SHA256 with the endpoint's whsec_ secret of `t + \".\" + raw body`. Check against the raw body, compare in constant time, reject when t is more than 5 minutes off. Answer 2xx within 10 seconds. At-least-once and unordered: act once per event id and read the state from data.object.",
+        "parameters": [
+          {
+            "name": "Bisedd-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Bisedd-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Bisedd-Event-Type",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "secretKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The shop's secret key sk_live_… or sk_test_… (Basic with the key as user also works). Server side only. 100 calls a minute per key."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "message"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "param": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "LineItem": {
+        "type": "object",
+        "properties": {
+          "price_data": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "const": "thb"
+              },
+              "unit_amount": {
+                "type": "integer",
+                "description": "Price of one (satang: 590.00 THB = 59000)"
+              },
+              "product_data": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1
+          },
+          "name": {
+            "type": "string",
+            "description": "Short form: {name, amount, quantity}"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Short form: price of one (satang: 590.00 THB = 59000)"
+          }
+        }
+      },
+      "CheckoutSessionCreate": {
+        "type": "object",
+        "description": "Send line_items, or amount_total + description for one amount.",
+        "properties": {
+          "line_items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/LineItem"
+            }
+          },
+          "amount_total": {
+            "type": "integer",
+            "description": "One amount instead of line_items (satang: 590.00 THB = 59000)"
+          },
+          "description": {
+            "type": "string"
+          },
+          "client_reference_id": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Your order number"
+          },
+          "customer_email": {
+            "type": "string",
+            "format": "email",
+            "description": "Bisedd e-mails the receipt to it; also the buyer id for pending limits"
+          },
+          "customer_details": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "metadata": {
+            "type": "object",
+            "maxProperties": 20,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "success_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "{CHECKOUT_SESSION_ID} is replaced by the session id"
+          },
+          "cancel_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 300,
+            "maximum": 86400,
+            "default": 900
+          },
+          "expires_at": {
+            "type": "integer",
+            "description": "Unix seconds (instead of expires_in)"
+          },
+          "payment_method_types": {
+            "type": "array",
+            "items": {
+              "const": "promptpay"
+            }
+          },
+          "locale": {
+            "enum": [
+              "th",
+              "en",
+              "zh-TW"
+            ]
+          },
+          "customer_ref": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9.:_-]+$",
+            "description": "Your own stable customer id (a hash, never e-mail, name or phone)"
+          },
+          "payer": {
+            "type": "object",
+            "description": "Bank and account tail the payer used last time (from payer_given), so the page does not ask again",
+            "properties": {
+              "tail": {
+                "type": "string"
+              },
+              "bank": {
+                "type": "string",
+                "examples": [
+                  "KBANK",
+                  "SCB",
+                  "BBL",
+                  "KTB",
+                  "BAY",
+                  "TTB"
+                ]
+              }
+            }
+          },
+          "program": {
+            "type": "string",
+            "description": "Only for shops Bisedd opened a Raanny partner program for"
+          },
+          "referral": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "click_id": {
+                "type": "string"
+              },
+              "customer_ref": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
+        }
+      },
+      "CheckoutSession": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "status",
+          "payment_status",
+          "amount_total"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^cs_[0-9a-f]{32}$",
+            "description": "Session id"
+          },
+          "object": {
+            "const": "checkout.session"
+          },
+          "livemode": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "complete",
+              "expired"
+            ]
+          },
+          "payment_status": {
+            "enum": [
+              "unpaid",
+              "paid"
+            ]
+          },
+          "currency": {
+            "const": "thb"
+          },
+          "amount_subtotal": {
+            "type": "integer",
+            "description": "Before discounts (satang: 590.00 THB = 59000)"
+          },
+          "amount_total": {
+            "type": "integer",
+            "description": "Price (satang: 590.00 THB = 59000)"
+          },
+          "amount_due": {
+            "type": "integer",
+            "description": "Due (satang: 590.00 THB = 59000)"
+          },
+          "client_reference_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The payment page (only while open)"
+          },
+          "help_url": {
+            "type": "string",
+            "description": "The customer's help chat for this payment"
+          },
+          "success_url": {
+            "type": "string"
+          },
+          "cancel_url": {
+            "type": "string"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirm_mode": {
+            "enum": [
+              "normal",
+              "slip_only"
+            ]
+          },
+          "collect_payer": {
+            "type": "boolean"
+          },
+          "payment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "py_… once paid"
+          },
+          "paid_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When paid (Unix seconds)"
+          },
+          "paid_late": {
+            "type": "boolean",
+            "description": "Paid after expires_at"
+          },
+          "created": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Created (Unix seconds)"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Closes (Unix seconds)"
+          }
+        }
+      },
+      "Document": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "tax_invoice_receipt",
+              "abbreviated_tax_invoice",
+              "receipt"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "description": "Tax date in Asia/Bangkok"
+          },
+          "pdf_url": {
+            "type": "string"
+          }
+        }
+      },
+      "Payment": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "amount_received"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^py_[0-9a-f]{32}$",
+            "description": "Payment id"
+          },
+          "object": {
+            "const": "payment"
+          },
+          "livemode": {
+            "type": "boolean"
+          },
+          "amount_received": {
+            "type": "integer",
+            "description": "What came in (satang: 590.00 THB = 59000)"
+          },
+          "currency": {
+            "const": "thb"
+          },
+          "method": {
+            "const": "promptpay"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "partially_refunded",
+              "refunded"
+            ]
+          },
+          "paid_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Paid (Unix seconds)"
+          },
+          "late": {
+            "type": "boolean"
+          },
+          "checkout_session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_reference_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "document": {
+            "$ref": "#/components/schemas/Document"
+          }
+        }
+      },
+      "Refund": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "amount",
+          "payment"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^rf_[0-9a-f]{32}$",
+            "description": "Refund id"
+          },
+          "object": {
+            "const": "refund"
+          },
+          "livemode": {
+            "type": "boolean"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Refunded (satang: 590.00 THB = 59000)"
+          },
+          "currency": {
+            "const": "thb"
+          },
+          "payment": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "const": "succeeded"
+          },
+          "refunded_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Refunded (Unix seconds)"
+          },
+          "created": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Created (Unix seconds)"
+          },
+          "credit_note": {
+            "$ref": "#/components/schemas/Document"
+          }
+        }
+      },
+      "SlipUpload": {
+        "type": "object",
+        "properties": {
+          "payload": {
+            "type": "string",
+            "description": "The QR text on the slip"
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "description": "JPEG, PNG or WebP up to 8 MB, when you cannot read the QR"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Expected amount (optional) (satang: 590.00 THB = 59000)"
+          }
+        }
+      },
+      "Slip": {
+        "type": "object",
+        "required": [
+          "object",
+          "id",
+          "verdict"
+        ],
+        "properties": {
+          "object": {
+            "const": "slip"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^sv_[0-9a-f]{32}$",
+            "description": "Slip check id"
+          },
+          "livemode": {
+            "type": "boolean"
+          },
+          "verdict": {
+            "enum": [
+              "green",
+              "yellow",
+              "red",
+              "blue"
+            ],
+            "description": "green = passed · yellow = check more (e.g. AMOUNT_LOW, RECEIVER_UNVERIFIED) · red = DUPLICATE, FAKE_OR_NOT_FOUND or RECEIVER_MISMATCH · blue = unreadable or checker down"
+          },
+          "reasons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "trans_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Transferred (satang: 590.00 THB = 59000)"
+          },
+          "currency": {
+            "const": "thb"
+          },
+          "transferred_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Transferred (Unix seconds)"
+          },
+          "sender": {
+            "type": "object",
+            "description": "Bank and last 4 digits only, never the payer's name",
+            "properties": {
+              "bank": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "account_tail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "receiver": {
+            "type": "object",
+            "properties": {
+              "bank": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "account": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "proxy_tail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "matched": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          },
+          "tokens": {
+            "type": "integer",
+            "description": "Units charged for this slip (the field keeps its old name)"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "type",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "object": {
+            "const": "event"
+          },
+          "type": {
+            "enum": [
+              "payment.succeeded",
+              "payment.expired",
+              "receipt.issued",
+              "receipt.voided",
+              "credit_note.issued",
+              "webhook.test"
+            ]
+          },
+          "created": {
+            "type": "integer"
+          },
+          "livemode": {
+            "type": "boolean"
+          },
+          "api_version": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "object": {
+                "description": "checkout.session (payment.*) or payment (receipt.*, credit_note.issued)"
+              },
+              "confirmed_by": {
+                "enum": [
+                  "checker",
+                  "slip",
+                  "manual",
+                  "test"
+                ]
+              },
+              "confirm_mode": {
+                "enum": [
+                  "normal",
+                  "slip_only"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

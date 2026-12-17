@@ -4,8 +4,9 @@ Clients for the [Bisedd Pay API](https://bisedd.com/en/features/promptpay-api): 
 games and apps. Customers pay straight into the shop's own PromptPay; Bisedd confirms the transfer, issues the receipt
 and calls your webhook. Bisedd never holds the money.
 
-> Status: the JavaScript/TypeScript and Python clients and the WooCommerce plugin are being built. Until then the two
-> files in `examples/` are all you need: no packages, standard library only.
+> Status: the JavaScript/TypeScript client (`js/`) and the Python client (`python/bisedd/`) are ready to use from this
+> repository; they are not on npm or PyPI yet. The WooCommerce plugin comes next. The two files in `examples/` need no
+> client at all.
 
 ## Quickstart (about 10 lines)
 
@@ -49,6 +50,66 @@ print(session["url"])  # send the customer here: PromptPay QR payment page
 Amounts are in satang (15000 = 150 THB). Use your order number as `Idempotency-Key` so a double click makes one session.
 Before you deliver, confirm from a signature-checked `payment.succeeded` webhook or `GET /v1/checkout/sessions/{id}` on
 your server; a customer returning to `success_url` is not proof of payment.
+
+## Clients
+
+Both clients have no dependencies, read the key from `BISEDD_API_KEY` only (there is no argument for it, so a key never
+ends up in code), and have one method per `operationId` in [`openapi.json`](openapi.json), a copy of
+https://api.bisedd.com/openapi.json that the tests check every method against.
+
+JavaScript / TypeScript (Node 18+, types in `js/index.d.ts`):
+
+```js
+import { Bisedd, verifyWebhook } from "./js/index.js"; // from a clone of this repository
+
+const bisedd = new Bisedd(); // BISEDD_API_KEY=sk_test_...
+const session = await bisedd.createCheckoutSession(
+  { amount_total: 15000, description: "Order 1001", client_reference_id: "order-1001" },
+  { idempotencyKey: "order-1001" },
+);
+// redirect the customer to session.url
+
+// Webhook (BISEDD_WEBHOOK_SECRET=whsec_...): pass the raw body, not parsed JSON.
+const event = verifyWebhook(rawBody, req.headers["bisedd-signature"]);
+```
+
+Python 3.8+ (`pip install .` from a clone, or put `python/` on the path):
+
+```python
+from bisedd import Bisedd, verify_webhook
+
+bisedd = Bisedd()  # BISEDD_API_KEY=sk_test_...
+session = bisedd.create_checkout_session(
+    {"amount_total": 15000, "description": "Order 1001", "client_reference_id": "order-1001"},
+    idempotency_key="order-1001",
+)
+event = verify_webhook(raw_body, request.headers["Bisedd-Signature"])  # BISEDD_WEBHOOK_SECRET=whsec_...
+```
+
+| operationId | JavaScript | Python |
+| --- | --- | --- |
+| `getHealth` | `getHealth` | `get_health` |
+| `getAccount` | `getAccount` | `get_account` |
+| `createCheckoutSession` | `createCheckoutSession` | `create_checkout_session` |
+| `listCheckoutSessions` | `listCheckoutSessions` | `list_checkout_sessions` |
+| `getCheckoutSession` | `getCheckoutSession` | `get_checkout_session` |
+| `expireCheckoutSession` | `expireCheckoutSession` | `expire_checkout_session` |
+| `submitSessionSlip` | `submitSessionSlip` | `submit_session_slip` |
+| `listPayments` | `listPayments` | `list_payments` |
+| `getPayment` | `getPayment` | `get_payment` |
+| `createRefund` | `createRefund` | `create_refund` |
+| `getRefund` | `getRefund` | `get_refund` |
+| `verifySlip` | `verifySlip` | `verify_slip` |
+| `listSlips` | `listSlips` | `list_slips` |
+| `getSlip` | `getSlip` | `get_slip` |
+| `createTestPayment` | `createTestPayment` | `create_test_payment` |
+
+Also: `paginate("listPayments")` / `paginate("list_payments")` walks every page; errors are `BiseddError` with `status`,
+`type`, `code` and `param`; `createTestPayment` refuses `sk_live_` keys before calling the API. `verifyWebhook` accepts
+the two `v1=` signatures Bisedd sends for 24 hours after a secret rotation and rejects timestamps more than 5 minutes off.
+
+Tests: `tests/run-tests.sh` runs both clients against `tests/spec_stub.py`, a local stand-in built from `openapi.json`
+that refuses any request the spec does not describe (no network, placeholder keys).
 
 ## Links
 
