@@ -121,3 +121,4 @@ that refuses any request the spec does not describe (no network, placeholder key
 ## License
 
 [MIT](LICENSE) © 2026 HASHBX GLOBAL COMPANY LIMITED
+
